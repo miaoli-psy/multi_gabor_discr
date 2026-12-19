@@ -41,6 +41,7 @@ data_by_subject <- data_preprocessed %>%
   )
 
 
+
 data_across_subject <- data_by_subject %>%
   group_by(trials.setsize,
            gabor_arrangment,
@@ -218,7 +219,7 @@ data_exc_ss1$full_condition2 <- droplevels(data_exc_ss1$full_condition2)
 data_exc_ss1$setsize <- droplevels(data_exc_ss1$setsize)
 
 # set size 1
-data_ss1 <- data %>% 
+data_ss1 <- data %>%
   filter(full_condition2 %in% c("setsize1_h_s1", "setsize1_v_s1"))
 
 data_ss1$full_condition2 <- droplevels(data_ss1$full_condition2)
@@ -228,8 +229,8 @@ contrasts(data_ss1$full_condition2) <- matrix(c(-0.5, 0.5), ncol = 1)
 
 levels(data_ss1$full_condition2)
 
-model <- lme4::lmer(trials.intensity ~ full_condition2 + (1|participant), data = data_ss1) # selected model
-model2 <- lme4::lmer(trials.intensity ~ (1|participant), data = data_ss1)
+model <- lme4::lmer(log(trials.intensity) ~ full_condition2 + (1|participant), data = data_ss1) # selected model
+model2 <- lme4::lmer(log(trials.intensity) ~ (1|participant), data = data_ss1)
 anova(model, model2)
 
 summary(model)
@@ -240,7 +241,7 @@ sjPlot::tab_model(
   show.se = T,
   show.stat = T,
   digits = 3
-) 
+)
 
 
 # test other set size 2, 3, 5, 7
@@ -258,8 +259,8 @@ contrasts(data_exc_ss1$full_condition2) = contr.treatment(4)
 # check mean
 tapply(data_exc_ss1$trials.intensity, data_exc_ss1$full_condition2, mean)
 
-model <- lme4::lmer(trials.intensity ~ setsize * full_condition2 + (1|participant), data = data_exc_ss1) # selected model
-model2 <- lme4::lmer(trials.intensity ~  setsize + full_condition2 + (1|participant), data = data_exc_ss1)
+model <- lme4::lmer(log(trials.intensity) ~ setsize * full_condition2 + (1+setsize|participant), data = data_exc_ss1) # selected model
+model2 <- lme4::lmer(log(trials.intensity) ~  setsize + full_condition2 + (1+setsize|participant), data = data_exc_ss1)
 
 table(data_exc_ss1$setsize)
 
@@ -598,4 +599,5 @@ emms <- emmeans::emmeans(
 )
 
 summary(emms, infer = TRUE)
+
 

@@ -120,8 +120,8 @@ data_exp4_data_plot <- rbind(data_exp4_long_format_ss3, data_exp4_long_format_ss
 
 data_exp4_data_plot <- data_exp4_data_plot %>% 
   mutate(label = case_when(
-    label == "setsize3_r_ladder" | label== "setsize1_h" ~ "ladder",
-    label == "setsize3_r_snake" | label== "setsize1_v" ~ "snake"
+    label == "setsize3_r_ladder" | label== "setsize1_v" ~ "ladder",
+    label == "setsize3_r_snake" | label== "setsize1_h" ~ "snake"
   ) )
 
 # factors
@@ -191,13 +191,13 @@ plot <- ggplot() +
              aes(x = gabor_location,
                  y = (adj_error_mean + 5) * scaling_factor),
              shape = 21,
-             color = "black", size = 3.5) + # Use points for averages
+             color = "black", size = 3.5, alpha = 0.5) + # Use points for averages
 
   geom_errorbar(data = ave_adj_error,
                 aes(x = gabor_location,
                     ymin = (adj_error_mean - adj_error_ci + 5) * scaling_factor,
                     ymax = (adj_error_mean + adj_error_ci + 5) * scaling_factor),
-                width = 0, color = "black",
+                width = 0, color = "black", alpha = 0.5,
                 linewidth = 0.8) + # Add error bars for averages
 
   # geom_text(data = ave_adj_error,
@@ -212,7 +212,7 @@ plot <- ggplot() +
     limits = c(-15, 101), # Fix primary y-axis range to 0-100
     sec.axis = sec_axis(
       trans = ~ . / scaling_factor - 5, # Map back to -5 to 5
-      name = "Adjustment Error (-5° to 5°)" # Label for the secondary axis
+      name = "Adjustment Error (-5\u00b0 to 5\u00b0)" # Label for the secondary axis
     )
   ) +
   
@@ -228,10 +228,13 @@ plot <- ggplot() +
                               "SingleVertical" = "SV",
                               "SingleHorizontal" = "SH")) + 
   scale_fill_manual(
-    labels = c( "repulsion", "correct", "compression", "inversion"),
-    values = c( "#4467C4","white", "#808A87", "#EC8F4C"),
+    labels = c("repulsion", "correct", "compression", "inversion"),
+    values = scales::alpha(
+      c("#059948", "white", "#808A87", "#a74c9d"),
+      alpha = 0.5
+    ),
     name = "Error type"
-  ) +
+  )+
   
   theme(
     axis.title.x = element_text(
@@ -260,24 +263,25 @@ plot <- ggplot() +
     legend.text = element_text(size = 10),
     # facet wrap title
     strip.text.x = element_text(size = 12, face = "bold"),
+    strip.text.y = element_text(size = 12, face = "bold"),
     panel.spacing = unit(1.0, "lines")
   ) +
-  facet_wrap(~ label + abs_ori,
+  facet_grid(label ~ abs_ori,
              labeller = labeller(
                abs_ori =
-                 c("2" = "2°",
-                   "4" = "4°",
-                   "10" = "10°"),
+                 c("2" = "2\u00b0",
+                   "4" = "4\u00b0",
+                   "10" = "10\u00b0"),
                 label = 
                  c(
-                   "ladder" = "Radial Ladder",
-                   "snake" = "Radial Snake"
+                   "ladder" = "Ladders",
+                   "snake" = "Snakes"
                  )
              ))
 
 plot
 
-# ggsave(file = "plot.svg", plot = plot,  width = 13, height = 7.5, units = "in")
+ggsave(file = "plot.svg", plot = plot,  width = 13, height = 7.5, units = "in")
 
 
 # plot_mean_adj_error <- ggplot() +

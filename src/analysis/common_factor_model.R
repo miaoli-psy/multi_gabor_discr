@@ -243,7 +243,10 @@ p_idx <- ggplot(per_pp, aes(x = arr, y = index, fill = arr)) +
              size = 6) +
   scale_fill_manual(values  = PAL) +
   scale_color_manual(values = PAL) +
-  scale_x_discrete(labels = c(ladder = "Ladder", snake = "Snake")) +
+  scale_x_discrete(
+    limits = c("snake", "ladder"),
+    labels = c(snake = "Snakes", ladder = "Ladders")
+  ) +
   coord_cartesian(ylim = c(0, 1)) +
   labs(x = NULL, y = "Shared variance index") +
   theme(
@@ -340,8 +343,8 @@ obs_cor_df <- data_c %>%
 
 both_cor_df <- bind_rows(obs_cor_df, model_cor_df) %>%
   mutate(
-    arr = factor(arr, levels = c("ladder", "snake"),
-                 labels = c("Ladder", "Snake")),
+    arr = factor(arr, levels = c("snake", "ladder"),
+                 labels = c("Snakes", "Ladders")),
     source = factor(source, levels = c("Observed", "Model")),
     location_x = factor(location_x,
                         levels = c("err_inner", "err_mid", "err_outer"),
@@ -395,3 +398,4 @@ p_cor_compare <- ggplot(both_cor_df,
 p_cor_compare
 
 # ggsave("fig_cor_compare.svg", p_cor_compare, width = 7, height = 6, units = "in")
+

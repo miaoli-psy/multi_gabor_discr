@@ -71,10 +71,10 @@ my_plot <-  ggplot() +
       x = setsize,
       y = threshold_mean,
       group = gabor_type,
-      color = gabor_type,
-      size = 0.5
+      color = gabor_type
     ),
     
+    size = 2.5,
     position = position_dodge(0.5),
     stat = "identity",
     alpha = 0.6
@@ -102,7 +102,7 @@ my_plot <-  ggplot() +
       color = gabor_type
     ),
     method = "lm",
-    size = 1.5,
+    linewidth = 0.5,
     se = FALSE,
     alpha = 0.5,
     geom = "line"
@@ -119,7 +119,7 @@ my_plot <-  ggplot() +
       group = gabor_type,
       color = gabor_type
     ),
-    size  = 0.8,
+    linewidth = 0.8,
     width = .00,
     alpha = 0.8,
     position = position_dodge(0.5)
@@ -170,48 +170,30 @@ my_plot
 
 # plot uniformity judgment
 
-# exclude set size 1, no discrimination task
+# exclude set size 1: uniformity judgments require multiple Gabors
 data_exp3_uniformity <- alldata_exp3
 
 
 # 1) Keep uniformity task rows
 data_exp3_uniformity <- data_exp3_uniformity %>%
   filter(gabor_type2 %in% c("snake", "ladder")) %>%      # removes setsize 1 conditions in your file
-  mutate(gabor_type2 = droplevels(as.factor(gabor_type2))) %>%
   filter(ans_same %in% c("w", "x")) %>%
-  mutate(setsize = as.numeric(setsize))
+  mutate(
+    participant = factor(participant),
+    gabor_type = factor(gabor_type, levels = c("ladder", "snake")),
+    gabor_type2 = factor(gabor_type2, levels = c("ladder", "snake")),
+    setsize = as.numeric(setsize),
+    resp_no = as.integer(ans_same == "x")
+  )
 
-# 2) Create "correct" 
-#    correct[i] depends on intensity[i] vs intensity[i+1]
-
-data_exp3_uniformity$correct <- NA_integer_
-
-for (i in 1:(nrow(data_exp3_uniformity) - 1)) {
-  if (data_exp3_uniformity$intensity[i + 1] >= data_exp3_uniformity$intensity[i]) {
-    data_exp3_uniformity$correct[i] <- 0L
-  } else {
-    data_exp3_uniformity$correct[i] <- 1L
-  }
-}
-
-# indices of "start"
-start_indices <- which(data_exp3_uniformity$direction == "start")
-
-# remove row start-1 (except the first start)
-rows_to_remove <- start_indices[start_indices != start_indices[1]] - 1L
-data_exp3_uniformity <- data_exp3_uniformity[-rows_to_remove, ]
-
-# remove last row (because correct for last row is undefined)
-data_exp3_uniformity <- data_exp3_uniformity[-nrow(data_exp3_uniformity), ]
-
-# ensure correct is factor 
-data_exp3_uniformity <- data_exp3_uniformity %>%
-  mutate(correct = factor(correct, levels = c(0, 1)))
+# use every valid uniformity response, regardless of orientation correctness
+# x = non-uniform (1); w = uniform (0)
+# unchanged staircase intensity does not identify an incorrect response
 
 
-# 3) Empirical %No per participant
+# empirical percentage of non-uniform responses per participant
 res_by_pp <- data_exp3_uniformity %>%
-  group_by(participant, setsize, gabor_type, correct) %>%
+  group_by(participant, setsize, gabor_type) %>%
   summarise(
     total_n = n(),
     no_n = sum(ans_same == "x"),
@@ -220,7 +202,7 @@ res_by_pp <- data_exp3_uniformity %>%
   )
 
 res_across_pp <- res_by_pp %>%
-  group_by(setsize, gabor_type, correct) %>%
+  group_by(setsize, gabor_type) %>%
   summarise(
     perc_no_mean = mean(perc_no, na.rm = TRUE),
     perc_no_sd   = sd(perc_no, na.rm = TRUE),
@@ -230,7 +212,7 @@ res_across_pp <- res_by_pp %>%
   mutate(perc_no_sem = perc_no_sd / sqrt(n_pp))
 
 
-# 4) Plot: separate panels for orientation task's correct vs incorrect
+# Figure 2d: combine all orientation responses in one panel
 
 # plot percentage no
 plt_percent_no <- ggplot() +
@@ -240,10 +222,10 @@ plt_percent_no <- ggplot() +
       x = setsize,
       y = perc_no_mean,
       group = gabor_type,
-      color = gabor_type,
-      size = 0.5,
+      color = gabor_type
     ),
-    position = position_dodge(0.8),
+    size = 2.5,
+    position = position_dodge(0.15),
     stat = "identity",
     alpha = 0.8,
     show.legend = FALSE) +
@@ -259,13 +241,14 @@ plt_percent_no <- ggplot() +
       color = gabor_type
     ),
     
-    size  = 0.8,
+    linewidth = 0.8,
     width = .00,
     alpha = 0.8,
-    position = position_dodge(0.8)
+    position = position_dodge(0.15)
   ) +
   
-  stat_smooth(
+  # descriptive linear fits to mean percentages, as in the other panels
+  geom_smooth(
     data = res_across_pp,
     aes(
       x = setsize,
@@ -274,16 +257,17 @@ plt_percent_no <- ggplot() +
       color = gabor_type
     ),
     method = "lm",
-    size = 1.5,
+    formula = y ~ x,
     se = FALSE,
-    alpha = 0.5,
-    geom = "line"
+    linewidth = 0.5,
+    alpha = 0.7
   )+
 
   
-  labs(y = "Percentage of 'No' responses", x = "Set size") +
+  labs(y = "Non-uniform responses (%)", x = "Set size") +
   
-  scale_y_continuous(limits = c(0, 80)) +
+  scale_y_continuous(breaks = seq(0, 100, 20)) +
+  coord_cartesian(ylim = c(0, 100)) +
   
   scale_x_continuous(breaks = c(2, 3, 5),
                      labels = c("2", "3", "5"), limits = c(1.5, 5.5))+
@@ -323,14 +307,65 @@ plt_percent_no <- ggplot() +
     # facet wrap title
     strip.text.x = element_text(size = 12, face = "bold"),
     panel.spacing = unit(1.0, "lines")
-  ) +
-  facet_wrap(~ correct, nrow = 1, labeller = labeller(
-    correct = c("0" = "Orientation: Incorrect", "1" = "Orientation: Correct")
-  ))
+  )
 
 plt_percent_no
 
-# ggsave("exp3_uni.svg", plot = plt_percent_no, width = 8, height = 4.6, units = "in")
+# ggsave("exp3_uni.svg", plot = plt_percent_no, width = 5, height = 4.6, units = "in")
+
+# combine Figure 2c and 2d, with the same typography as Experiment 1
+theme_exp1 <- theme(
+  text = element_text(family = "sans"),
+  axis.title.x = element_text(color = "black", size = 16, face = "bold"),
+  axis.title.y = element_text(color = "black", size = 16, face = "bold"),
+  axis.text.x = element_text(size = 14, face = "bold"),
+  axis.text.y = element_text(size = 14, face = "bold"),
+  panel.border = element_blank(),
+  panel.grid.major = element_blank(),
+  panel.grid.minor = element_blank(),
+  panel.background = element_blank(),
+  axis.line = element_line(colour = "grey"),
+  legend.title = element_text(size = 16, face = "bold"),
+  legend.text = element_text(size = 14),
+  legend.key.size = unit(1.2, "lines"),
+  strip.text.x = element_text(size = 16, face = "bold"),
+  plot.tag = element_text(size = 16, face = "bold"),
+  plot.margin = margin(6, 8, 6, 6)
+)
+
+# use the same legend for both panels
+legend_exp3 <- guides(
+  color = guide_legend(override.aes = list(alpha = 1, linewidth = 0.5)),
+  size = "none"
+)
+
+plot_exp3_orientation <- my_plot +
+  labs(y = "Threshold (\u00b0)") +
+  theme_exp1 + legend_exp3 +
+  facet_wrap(~ "Orientation", nrow = 1)
+
+plot_exp3_uniformity <- plt_percent_no +
+  theme_exp1 + guides(color = "none", size = "none") +
+  facet_wrap(~ "Uniformity", nrow = 1)
+
+plot_exp3_combined <- patchwork::wrap_plots(
+  plot_exp3_orientation,
+  plot_exp3_uniformity,
+  nrow = 1,
+  widths = c(1, 1),
+  guides = "collect"
+) +
+  patchwork::plot_annotation(tag_levels = list(c("c", "d"))) &
+  theme(legend.position = "right",
+        plot.tag = element_text(size = 16, face = "bold", family = "sans"))
+
+plot_exp3_combined
+
+# same 8 x 4 inch canvas as the Experiment 1 export
+
+ggsave("../../results/figures/experiment3_panels.svg",
+       plot = plot_exp3_combined, device = grDevices::svg,
+       width = 10, height = 4.6, units = "in", bg = "white")
 
 # ===========model===============
 
@@ -363,8 +398,8 @@ levels(data_exp3_threshold$gabor_type)
 # check mean
 tapply(data_exp3_threshold$intensity, data_exp3_threshold$gabor_type, mean)
 
-model <- lme4::lmer(intensity ~ setsize * gabor_type + (1|participant), data = data_exp3_threshold) # selected model
-model2 <- lme4::lmer(intensity ~  setsize + gabor_type + (1|participant), data = data_exp3_threshold)
+model <- lme4::lmer(log(intensity) ~ setsize * gabor_type + (1+setsize|participant), data = data_exp3_threshold) # selected model
+model2 <- lme4::lmer(log(intensity) ~  setsize + gabor_type + (1+setsize|participant), data = data_exp3_threshold)
 
 table(data_exp3_threshold$setsize)
 
@@ -618,301 +653,209 @@ summary(emms3, infer = TRUE)
 
 
 
-# model uniformaty judgment task
-
-# for all data, check percentage of correct/incorrect
-# orientation judgment per condition 
-
-
-data_exp3_check <- data_exp3_uniformity %>%
-  group_by(gabor_type, correct) %>%
-  summarise(
-    n = n(),
-    .groups = "drop" 
-  ) %>%
-  group_by(gabor_type) %>%
-  mutate(
-    percentage = (n / sum(n)) * 100
-  )
-
-# GLMM
-data_exp3_uniformity <- data_exp3_uniformity %>%
-  mutate(resp_binary = ifelse(ans_same == "w", 1, 
-                              ifelse(ans_same == "x", 0, NA)))
-
-# factors amd continues
-data_exp3_uniformity$setsize <- as.numeric(data_exp3_uniformity$setsize)
-data_exp3_uniformity$correct <- as.factor(data_exp3_uniformity$correct)
-# data_exp3_uniformity$setsize <- as.factor(data_exp3_uniformity$setsize)
-
-
-levels(data_exp3_uniformity$correct)
-# reverse coding
-data_exp3_uniformity$resp_no <- ifelse(data_exp3_uniformity$resp_binary == 0, 1, 0)
+# model uniformity judgment task
+# overall probability of a non-uniform response, pooling orientation outcomes
+# binary response: 1 = non-uniform (x), 0 = uniform (w)
+# do not log-transform the binary response; use the binomial logit link
 
 str(data_exp3_uniformity)
+table(data_exp3_uniformity$gabor_type2, data_exp3_uniformity$setsize)
 
-model_glmm <- lme4::glmer(resp_no ~ setsize * gabor_type2 * correct + (1 | participant),
-                          data = data_exp3_uniformity, family = binomial) # selected model
+# combine trials with identical fixed and random predictors into binomial counts
+# this preserves the trial-level likelihood up to a parameter-independent constant
+# and avoids fitting thousands of repeated design-matrix rows
+data_uniformity_counts <- data_exp3_uniformity %>%
+  group_by(participant, setsize, gabor_type2) %>%
+  summarise(
+    nonuniform_n = sum(resp_no == 1),
+    uniform_n = sum(resp_no == 0),
+    .groups = "drop"
+  )
 
-model_glmm2 <- lme4::glmer(resp_no ~ setsize * gabor_type2 + (1 | participant),
-                           data = data_exp3_uniformity, family = binomial)
-
-
-# Full model: includes the 3-way interaction
+# full model: Set Size x Gabor Type
+# participant-specific intercepts and slopes for both within-participant factors
+# and their interaction; use the same random effects in the reduced model
 model_glmm <- lme4::glmer(
-  resp_no ~ setsize * gabor_type2 * correct +
-    (1 | participant),
-  data = data_exp3_uniformity,
-  family = binomial
+  cbind(nonuniform_n, uniform_n) ~ setsize * gabor_type2 +
+    (1 + setsize * gabor_type2 | participant),
+  data = data_uniformity_counts,
+  family = binomial(link = "logit"),
+  control = lme4::glmerControl(optimizer = "bobyqa",
+                              optCtrl = list(maxfun = 200000))
 )
 
-# Reduced model: all main effects + all 2-way interactions,
-# but NO 3-way interaction
-model_glmm_no3way <- lme4::glmer(
-  resp_no ~
-    setsize * gabor_type2 +
-    setsize * correct +
-    gabor_type2 * correct +
-    (1 | participant),
-  data = data_exp3_uniformity,
-  family = binomial
+# reduced model: no fixed Set Size x Gabor Type interaction
+model_glmm2 <- lme4::glmer(
+  cbind(nonuniform_n, uniform_n) ~ setsize + gabor_type2 +
+    (1 + setsize * gabor_type2 | participant),
+  data = data_uniformity_counts,
+  family = binomial(link = "logit"),
+  control = lme4::glmerControl(optimizer = "bobyqa",
+                              optCtrl = list(maxfun = 200000))
 )
 
-anova(
-  model_glmm_no3way,
-  model_glmm,
-  test = "Chisq"
-)
-
-
-anova(model_glmm, model_glmm2)
-
+anova(model_glmm2, model_glmm, test = "Chisq")
 summary(model_glmm)
 
-sjPlot::tab_model(
-  model_glmm,
-  p.style = 'scientific_stars',
-  show.se = T,
-  show.stat = T,
-  digits = 3
-) 
+# inspect convergence and singularity before interpreting results
+lme4::isSingular(model_glmm)
+lme4::isSingular(model_glmm2)
+model_glmm@optinfo$conv$lme4$messages
+model_glmm2@optinfo$conv$lme4$messages
 
-# Exp3 uniformity judgment:
-# Set Size slopes for each Arrangement × Correctness condition
-
-# selected model
-model_glmm_selected <- model_glmm_no3way
-
-# Set Size slopes for all four Arrangement × Correctness conditions
+# planned slopes from the full model, in log-odds per additional Gabor
 setsize_trends_uniformity <- emmeans::emtrends(
-  model_glmm_selected,
-  ~ gabor_type2 * correct,
+  model_glmm,
+  ~ gabor_type2,
   var = "setsize"
 )
 
 setsize_trends_uniformity
 
-# Test each slope against zero
+# Holm correction across the two slopes tested against zero
 emmeans::test(
   setsize_trends_uniformity,
   null = 0,
   adjust = "holm"
 )
 
-
-# Snake vs Ladder Set Size slopes
-# separately for incorrect and correct orientation trials
-
-setsize_trends_by_correct <- emmeans::emtrends(
-  model_glmm_selected,
-  ~ gabor_type2 | correct,
-  var = "setsize"
+# one planned slope comparison: Snake minus Ladder
+slope_diff_arrangement <- emmeans::contrast(
+  setsize_trends_uniformity,
+  method = list("Snake - Ladder" = c(-1, 1)),
+  adjust = "none"
 )
+summary(slope_diff_arrangement, infer = TRUE)
 
-slope_diff_arrangement <- pairs(
-  setsize_trends_by_correct
-)
-
-# Apply Holm correction across the two Snake/Ladder comparisons
-summary(
-  slope_diff_arrangement,
-  by = NULL,
-  adjust = "holm",
-  infer = TRUE
-)
-
-
+# estimated probabilities at each observed set size
+# conditional on participant random effects equal to zero
 emms_uniformity <- emmeans::emmeans(
-  model_glmm_selected,
-  ~ gabor_type2 | correct
+  model_glmm,
+  ~ gabor_type2 | setsize,
+  at = list(setsize = c(2, 3, 5)),
+  type = "response"
+)
+summary(emms_uniformity, infer = c(TRUE, FALSE))
+
+# Correctness-specific analyses require recorded orientation responses.
+# Do not reconstruct correctness from whether the next intensity decreases.
+
+
+# ===========uniformity: adjust for presented tilt===============
+# intensity is the presented tilt magnitude in degrees for each trial.
+# This is an adjusted analysis alongside the unadjusted model above.
+# Tilt is adaptive, so this is not a causal estimate of an instruction/grouping effect.
+
+stopifnot(all(is.finite(data_exp3_uniformity$intensity)),
+          all(data_exp3_uniformity$intensity >= 0))
+
+# describe the presented tilts, rather than only the staircase thresholds
+tilt_by_condition <- data_exp3_uniformity %>%
+  group_by(gabor_type2, setsize) %>%
+  summarise(
+    n_trials = n(),
+    mean_tilt_deg = mean(intensity),
+    median_tilt_deg = median(intensity),
+    min_tilt_deg = min(intensity),
+    max_tilt_deg = max(intensity),
+    .groups = "drop"
+  )
+tilt_by_condition
+
+# center tilt at the grand mean across valid uniformity trials
+# a one-unit change in tilt_c still means one degree
+mean_tilt_deg <- mean(data_exp3_uniformity$intensity)
+mean_tilt_deg
+
+# preserve the exact tilt in the grouping: do not average tilt within a cell
+# the previous 144-row counts no longer contain enough information for this model
+data_uniformity_tilt_counts <- data_exp3_uniformity %>%
+  mutate(tilt_c = intensity - mean_tilt_deg) %>%
+  group_by(participant, setsize, gabor_type2, tilt_c) %>%
+  summarise(
+    nonuniform_n = sum(resp_no == 1),
+    uniform_n = sum(resp_no == 0),
+    .groups = "drop"
+  )
+
+# assume a common linear relationship between tilt and non-uniform log-odds
+model_glmm_tilt <- lme4::glmer(
+  cbind(nonuniform_n, uniform_n) ~ setsize * gabor_type2 + tilt_c +
+    (1 + setsize * gabor_type2 | participant),
+  data = data_uniformity_tilt_counts,
+  family = binomial(link = "logit"),
+  control = lme4::glmerControl(optimizer = "bobyqa",
+                              optCtrl = list(maxfun = 200000))
 )
 
-emmeans::contrast(
-  emms_uniformity,
-  method = "pairwise",
-  adjust = "tukey"
+# reduced model: retain tilt and omit only the fixed interaction
+model_glmm_tilt_nointeraction <- lme4::glmer(
+  cbind(nonuniform_n, uniform_n) ~ setsize + gabor_type2 + tilt_c +
+    (1 + setsize * gabor_type2 | participant),
+  data = data_uniformity_tilt_counts,
+  family = binomial(link = "logit"),
+  control = lme4::glmerControl(optimizer = "bobyqa",
+                              optCtrl = list(maxfun = 200000))
 )
-# model predictions
-# predictions <- ggeffects::ggpredict(
-#   model_glmm, 
-#   terms = c("setsize", "gabor_type2", "correct")  # Specify predictors
-# )
-# 
-# # Plot predicted probabilities
-# my_plot_exp3_uniformaty <- ggplot()+
-#   geom_line(data = predictions,
-#             aes(
-#               x = x, 
-#               y = predicted, 
-#               color = group),
-#             size = 1.2,
-#             alpha = 0.5
-#   )+  
-#   geom_ribbon(data = predictions,
-#               aes
-#               (x = x,
-#                 ymin = conf.low, 
-#                 ymax = conf.high, 
-#                 fill = group), 
-#               alpha = 0.1) +  
-#   
-#   scale_color_manual(
-#     labels = c("Ladder", "Snake"),
-#     values = c("#F28522", "#674EA7"), #DDAA33
-#     name = "gabor type") +
-#   
-#   scale_fill_manual(
-#     labels = c("Ladder", "Snake"),
-#     values = c("#F28522", "#674EA7"), #DDAA33
-#     name = "gabor type"
-#     
-#   ) +
-#   
-#   scale_y_continuous(limits = c(0, 0.8)) +
-#   
-#   labs(
-#     x = "Set Size",
-#     y = "Predicted Probability",
-#     color = "Gabor Type",
-#     fill = "Gabor Type"
-#   ) +
-#   theme(
-#     axis.title.x = element_text(
-#       color = "black",
-#       size = 14,
-#       face = "bold"
-#     ),
-#     axis.title.y = element_text(
-#       color = "black",
-#       size = 14,
-#       face = "bold"
-#     ),
-#     panel.border = element_blank(),
-#     # remove panel grid lines
-#     panel.grid.major = element_blank(),
-#     panel.grid.minor = element_blank(),
-#     # remove panel background
-#     panel.background = element_blank(),
-#     # add axis line
-#     axis.line = element_line(colour = "grey"),
-#     # x,y axis tick labels
-#     axis.text.x = element_text(size = 12, face = "bold"),
-#     axis.text.y = element_text(size = 12, face = "bold"),
-#     # legend size
-#     legend.title = element_text(size = 12, face = "bold"),
-#     legend.text = element_text(size = 10),
-#     # facet wrap title
-#     strip.text.x = element_text(size = 12, face = "bold"),
-#     panel.spacing = unit(1.0, "lines")
-#   ) +
-#   
-#   facet_wrap(~facet, nrow = 1, labeller = labeller(
-#     facet =
-#       c("0" = "Wrong Judgment",
-#         "1" = "Correct Judgment"
-#       )
-#   ))  
-# 
-# my_plot_exp3_uniformaty
 
+# refit the unadjusted model to the SAME count table for the tilt LRT
+# do not compare log likelihoods from different count aggregations
+model_glmm_tilt_without_tilt <- lme4::glmer(
+  cbind(nonuniform_n, uniform_n) ~ setsize * gabor_type2 +
+    (1 + setsize * gabor_type2 | participant),
+  data = data_uniformity_tilt_counts,
+  family = binomial(link = "logit"),
+  control = lme4::glmerControl(optimizer = "bobyqa",
+                              optCtrl = list(maxfun = 200000))
+)
 
-# r2 <- MuMIn::r.squaredGLMM(model_glmm)
-# r2
+# report Chisq, Df and Pr(>Chisq) for each comparison
+# 1) Set Size x Arrangement after accounting for presented tilt
+lrt_uniformity_interaction_tilt <- anova(
+  model_glmm_tilt_nointeraction, model_glmm_tilt, test = "Chisq"
+)
+lrt_uniformity_interaction_tilt
 
-# # slopes
-# 
-# fixed_effects <- lme4::fixef(model_glmm)
-# 
-# beta_setsize <- fixed_effects["setsize"]
-# beta_setsize_gabor_snake <- fixed_effects["setsize:gabor_type2snake"]
-# beta_setsize_correct <- fixed_effects["setsize:correct1"]
-# beta_setsize_gabor_correct <- fixed_effects["setsize:gabor_type2snake:correct1"]
-# 
-# 
-# slope_ladder_correct0 <- beta_setsize
-# slope_ladder_correct1 <- beta_setsize + beta_setsize_correct
-# slope_snake_correct0 <- beta_setsize + beta_setsize_gabor_snake
-# slope_snake_correct1 <- beta_setsize + beta_setsize_gabor_snake + beta_setsize_correct + beta_setsize_gabor_correct
-# 
-# 
-# # stats test
-# 
-# vcov_matrix <- vcov(model_glmm)
-# 
-# # se
-# se_ladder_correct0 <- sqrt(vcov_matrix["setsize", "setsize"])
-# se_ladder_correct1 <- sqrt(vcov_matrix["setsize", "setsize"] +
-#                              vcov_matrix["setsize:correct1", "setsize:correct1"] +
-#                              2 * vcov_matrix["setsize", "setsize:correct1"])
-# 
-# se_snake_correct0 <- sqrt(vcov_matrix["setsize", "setsize"] +
-#                             vcov_matrix["setsize:gabor_type2snake", "setsize:gabor_type2snake"] +
-#                             2 * vcov_matrix["setsize", "setsize:gabor_type2snake"])
-# 
-# se_snake_correct1 <- sqrt(vcov_matrix["setsize", "setsize"] +
-#                             vcov_matrix["setsize:gabor_type2snake", "setsize:gabor_type2snake"] +
-#                             vcov_matrix["setsize:correct1", "setsize:correct1"] +
-#                             vcov_matrix["setsize:gabor_type2snake:correct1", "setsize:gabor_type2snake:correct1"] +
-#                             2 * vcov_matrix["setsize", "setsize:gabor_type2snake"] +
-#                             2 * vcov_matrix["setsize", "setsize:correct1"] +
-#                             2 * vcov_matrix["setsize:gabor_type2snake", "setsize:correct1"] +
-#                             2 * vcov_matrix["setsize", "setsize:gabor_type2snake:correct1"])
-# 
-# # ts
-# t_ladder_c0 <- slope_ladder_correct0 / se_ladder_correct0
-# t_ladder_c1 <- slope_ladder_correct1 / se_ladder_correct1
-# t_snake_c0 <- slope_snake_correct0 / se_snake_correct0
-# t_snake_c1 <- slope_snake_correct1 / se_snake_correct1
-# 
-# # ps
-# p_ladder_c0 <- 2 * (1 - pnorm(abs(t_ladder_c0)))
-# p_ladder_c1 <- 2 * (1 - pnorm(abs(t_ladder_c1)))
-# p_snake_c0 <- 2 * (1 - pnorm(abs(t_snake_c0)))
-# p_snake_c1 <- 2 * (1 - pnorm(abs(t_snake_c1)))
-# 
-# 
-# p_vals <- c(p_ladder_c0, p_ladder_c1,p_snake_c0, p_snake_c1)
-# p_values_corrected <- p.adjust(p_vals, method = "holm")
-# 
-# # results to df
-# results <- data.frame(
-#   Condition = c("ladder_0", "ladder_1", "snake_0", "snake_1"),
-#   Slope = c(slope_ladder_correct0, slope_ladder_correct1, slope_snake_correct0, slope_snake_correct1),
-#   SE = c(se_ladder_correct0, se_ladder_correct1, se_snake_correct0, se_snake_correct1),
-#   t_value = c(t_ladder_c0, t_ladder_c1, t_snake_c0, t_snake_c1),
-#   p_value = c(p_ladder_c0, p_ladder_c1, p_snake_c0, p_snake_c1),
-#   adj_p = p_values_corrected
-# )
-# results
+# 2) contribution of presented tilt (separate question from the interaction)
+lrt_uniformity_tilt <- anova(
+  model_glmm_tilt_without_tilt, model_glmm_tilt, test = "Chisq"
+)
+lrt_uniformity_tilt
+summary(model_glmm_tilt)
 
+# inspect convergence and singularity before interpreting results
+lme4::isSingular(model_glmm_tilt)
+lme4::isSingular(model_glmm_tilt_nointeraction)
+lme4::isSingular(model_glmm_tilt_without_tilt)
+model_glmm_tilt@optinfo$conv$lme4$messages
+model_glmm_tilt_nointeraction@optinfo$conv$lme4$messages
+model_glmm_tilt_without_tilt@optinfo$conv$lme4$messages
 
-# # pairwise comparisons
-# emms <- emmeans::emmeans(
-#   model_glmm,
-#   list(pairwise ~ gabor_type2 | correct),
-#   adjust = "tukey"
-# )
-# 
-# summary(emms)
+# adjusted slopes at the common mean tilt (tilt_c = 0)
+setsize_trends_uniformity_tilt <- emmeans::emtrends(
+  model_glmm_tilt, ~ gabor_type2, var = "setsize",
+  at = list(tilt_c = 0)
+)
+emmeans::test(setsize_trends_uniformity_tilt, null = 0, adjust = "holm")
 
+slope_diff_arrangement_tilt <- emmeans::contrast(
+  setsize_trends_uniformity_tilt,
+  method = list("Snake - Ladder" = c(-1, 1)), adjust = "none"
+)
+summary(slope_diff_arrangement_tilt, infer = TRUE)
+
+# compare Snake and Ladder response probabilities at each observed set size
+# holding presented tilt at the same grand mean in both arrangements
+emms_uniformity_tilt <- emmeans::emmeans(
+  model_glmm_tilt, ~ gabor_type2 | setsize,
+  at = list(setsize = c(2, 3, 5), tilt_c = 0), type = "response"
+)
+summary(emms_uniformity_tilt, infer = c(TRUE, FALSE))
+
+arrangement_comparisons_tilt <- emmeans::contrast(
+  emms_uniformity_tilt,
+  method = list("Snake - Ladder" = c(-1, 1))
+)
+# report log-odds differences; Holm correction across the three set sizes
+summary(arrangement_comparisons_tilt, by = NULL, type = "link",
+        adjust = "holm", infer = c(FALSE, TRUE))

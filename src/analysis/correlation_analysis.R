@@ -1,6 +1,5 @@
 library(tidyverse)
 library(gghalves)
-library(svglite)
 library(lme4)
 library(emmeans)
 
@@ -62,6 +61,9 @@ data <- data_exp4 %>%
   drop_na(inner_resp, midd_resp, outer_resp) %>%
   mutate(
     arr = if_else(str_detect(label, "snake"), "snake", "ladder"),
+    # same whole-trial exclusion as dispersion_analysis.R
+    identical_settings = abs(angle_dist(inner_resp, midd_resp)) < 1e-8 &
+                         abs(angle_dist(inner_resp, outer_resp)) < 1e-8,
     s   = if_else(ori < 0, -1, 1),                 # fold CCW onto CW axis
     err_inner = angle_dist(s * inner_resp, abs_ori),
     err_mid   = angle_dist(s * midd_resp,  abs_ori),
@@ -158,9 +160,84 @@ tests_collapsed <- r_pp %>%
 
 # per-participant r, paired across arrangements 
 
+# ---- sensitivity: exclude trials with three identical final settings ---------
+# Preserve the original correlations and use the same Fisher transform and
+# Holm families: nine orientation x pair tests; three collapsed tests.
+data_no_identical <- data %>% filter(!identical_settings)
+
+r_pp_no_identical <- compute_r_pp(data_no_identical, "pearson")
+# Retain empty cells for reporting; a missing/undefined correlation is not zero.
+r_pp_no_identical <- r_pp %>%
+  dplyr::select(participant, arr, abs_ori, pair) %>%
+  left_join(r_pp_no_identical,
+            by = c("participant", "arr", "abs_ori", "pair")) %>%
+  mutate(n_trials = replace_na(n_trials, 0L))
+
+r_summary_no_identical <- summarise_r_pp(r_pp_no_identical)
+print(r_summary_no_identical, n = Inf)
+
+tests_by_ori_no_identical <- r_pp_no_identical %>%
+  group_by(abs_ori, pair) %>%
+  group_modify(~ paired_test(.x)) %>%
+  ungroup() %>%
+  mutate(p_holm = p.adjust(p, method = "holm"))
+tests_by_ori_no_identical
+
+# Match the original available-orientation averaging rule; record how many
+# orientations contribute so loss of cells is visible rather than hidden.
+r_pp_collapsed_no_identical <- r_pp_no_identical %>%
+  group_by(participant, arr, pair) %>%
+  summarise(n_orientations = sum(is.finite(z)),
+            z = mean(z, na.rm = TRUE), .groups = "drop") %>%
+  mutate(r = fisher_r(z))
+
+tests_collapsed_no_identical <- r_pp_collapsed_no_identical %>%
+  group_by(pair) %>%
+  group_modify(~ paired_test(.x)) %>%
+  ungroup() %>%
+  mutate(p_holm = p.adjust(p, method = "holm"))
+tests_collapsed_no_identical
+
+correlation_check_by_ori <- bind_rows(
+  tests_by_ori %>% mutate(analysis = "All trials"),
+  tests_by_ori_no_identical %>% mutate(analysis = "Excluding identical settings")
+)
+correlation_check_collapsed <- bind_rows(
+  tests_collapsed %>% mutate(analysis = "All trials"),
+  tests_collapsed_no_identical %>% mutate(analysis = "Excluding identical settings")
+)
+print(correlation_check_by_ori, n = Inf, width = Inf)
+print(correlation_check_collapsed, n = Inf, width = Inf)
+
+correlation_cells_unavailable <- r_pp_no_identical %>% filter(!is.finite(z))
+correlation_cells_unavailable
+
+check_dir <- "../../results/pi_revision/experiment4_identical_settings"
+dir.create(check_dir, recursive = TRUE, showWarnings = FALSE)
+write_csv(r_pp_no_identical, file.path(check_dir, "correlations_pp_no_identical.csv"))
+write_csv(r_summary_no_identical,
+          file.path(check_dir, "correlations_summary_no_identical.csv"))
+write_csv(r_pp_collapsed_no_identical,
+          file.path(check_dir, "correlations_collapsed_pp_no_identical.csv"))
+write_csv(correlation_check_by_ori,
+          file.path(check_dir, "correlation_check_by_orientation.csv"))
+write_csv(correlation_check_collapsed,
+          file.path(check_dir, "correlation_check_collapsed.csv"))
+write_csv(correlation_cells_unavailable,
+          file.path(check_dir, "correlation_cells_unavailable.csv"))
+
+# per-participant r, paired across arrangements
+
 r_mean_pts <- r_pp %>%
   group_by(arr, abs_ori, pair) %>%
-  summarise(r = fisher_r(mean(z, na.rm = TRUE)), .groups = "drop")
+  summarise(n_pp = sum(is.finite(z)),
+            z_mean = mean(z, na.rm = TRUE),
+            z_se = sd(z, na.rm = TRUE) / sqrt(n_pp),
+            .groups = "drop") %>%
+  # Between-participant +/- 1 SEM on Fisher z, back-transformed to r.
+  mutate(r = fisher_r(z_mean),
+         r_lo = fisher_r(z_mean - z_se),
+         r_hi = fisher_r(z_mean + z_se))
 
 p_r_pp <- ggplot(r_pp, 
                  aes(x = arr, 
@@ -186,6 +263,13 @@ p_r_pp <- ggplot(r_pp,
                  y = r, 
                  colour = arr), 
              size = 4) +
+  # Draw black error bars last so small SEMs remain visible over mean markers.
+  geom_errorbar(data = r_mean_pts,
+                aes(x = arr, ymin = r_lo, ymax = r_hi),
+                colour = "black",
+                width = 0.18,
+                linewidth = 0.8,
+                inherit.aes = FALSE) +
   facet_grid(pair ~ abs_ori,
              labeller = labeller(abs_ori = function(v) paste0(v, "\u00b0"))) +
   
@@ -193,7 +277,11 @@ p_r_pp <- ggplot(r_pp,
   
   scale_colour_manual(values = PAL) +
   
-  scale_x_discrete(labels = c(ladder = "Ladder", snake = "Snake")) +
+  scale_x_discrete(
+    # Supplementary plot: Snakes on the left, Ladders on the right.
+    limits = c("snake", "ladder"),
+    labels = c(snake = "Snakes", ladder = "Ladders")
+  ) +
   
   coord_cartesian(ylim = c(-0.5, 1)) +
   
@@ -213,7 +301,15 @@ r_pp_collapsed <- r_pp %>%
 
 r_mean_collapsed <- r_pp_collapsed %>%
   group_by(arr, pair) %>%
-  summarise(r = fisher_r(mean(z, na.rm = TRUE)), .groups = "drop")
+  summarise(n_pp = sum(is.finite(z)),
+            z_mean = mean(z, na.rm = TRUE),
+            z_se = sd(z, na.rm = TRUE) / sqrt(n_pp),
+            .groups = "drop") %>%
+  # Between-participant +/- 1 SEM on the Fisher z scale, back-transformed to r.
+  # Average orientations within each participant before computing this SEM.
+  mutate(r = fisher_r(z_mean),
+         r_lo = fisher_r(z_mean - z_se),
+         r_hi = fisher_r(z_mean + z_se))
 r_mean_collapsed
 
 p_fig3a <- ggplot(r_pp_collapsed, 
@@ -235,6 +331,14 @@ p_fig3a <- ggplot(r_pp_collapsed,
   geom_point(aes(colour = arr), 
              size = 2.2, 
              alpha = 0.5) +
+  geom_errorbar(data = r_mean_collapsed,
+                aes(x = arr,
+                    ymin = r_lo,
+                    ymax = r_hi,
+                    colour = arr),
+                width = 0.08,
+                linewidth = 0.8,
+                inherit.aes = FALSE) +
   geom_point(data = r_mean_collapsed, 
              aes(x = arr, 
                  y = r, 
@@ -246,7 +350,10 @@ p_fig3a <- ggplot(r_pp_collapsed,
   
   scale_colour_manual(values = PAL) +
   
-  scale_x_discrete(labels = c(ladder = "Ladder", snake = "Snake")) +
+  scale_x_discrete(
+    limits = c("snake", "ladder"),
+    labels = c(snake = "Snake", ladder = "Ladder")
+  ) +
   
   coord_cartesian(ylim = c(-0.1, 1)) +
   
